@@ -866,7 +866,7 @@ PUBLISHER = {"@type": "Organization", "@id": HOME + "#organization", "name": "As
              "sameAs": ["https://github.com/askgina/cyber", "https://github.com/askgina", "https://askgina.ai/"]}
 WEBSITE = {"@type": "WebSite", "@id": HOME + "#website", "name": SITE_NAME, "url": HOME,
            "description": DESCRIPTION, "publisher": {"@id": PUBLISHER["@id"]}}
-DATASET = {"@type": "Dataset", "@id": HOME + "#dataset", "name": "Cyber — Daily record of cyber incidents",
+DATASET = {"@type": "Dataset", "@id": HOME + "#dataset", "name": "Cyber: Daily record of cyber incidents",
            "url": HOME, "description": DESCRIPTION + " CC BY 4.0 applies only to Cyber’s original analysis, labels and summaries. Third-party material, including sourced fields in the downloads, is not covered by Cyber’s licence and remains subject to its source’s terms.", "usageInfo": ORIGIN + "/method#reuse",
            "publisher": {"@id": PUBLISHER["@id"]}, "isAccessibleForFree": True,
            "distribution": [{"@type": "DataDownload", "contentUrl": ORIGIN + p, "encodingFormat": "application/json"}
@@ -1294,7 +1294,7 @@ def llms_assets(pages, scopes, generated):
     method_index = document(llms_header("Cyber method", "How the ledger collects records and describes evidence and uncertainty.", generated),
                             llms_section("Method and scope", [entry(public["/method"], public["/method"]["description"])]))
 
-    corpus = [llms_header("Cyber — consolidated public corpus", DESCRIPTION, generated)]
+    corpus = [llms_header("Cyber: consolidated public corpus", DESCRIPTION, generated)]
     for page in (*views, *patterns, *days, *incidents):
         path = page["path"]
         heading = f"## {md_text(page['title'])}"
@@ -1332,13 +1332,13 @@ def discovery(pages, recent, generated):
         child(u, "lastmod", page["lastmod"])
     rss = ET.Element("rss", version="2.0")
     channel = ET.SubElement(rss, "channel")
-    child(channel, "title", SITE_NAME + " — Cyber incidents")
+    child(channel, "title", SITE_NAME + ": Cyber incidents")
     child(channel, "link", HOME)
     child(channel, "description", DESCRIPTION)
     child(channel, "language", "en")
     child(channel, "lastBuildDate", format_datetime(at_utc(generated), usegmt=True))
     ET.SubElement(channel, f"{{{ATOM}}}link", href=ORIGIN + "/feed.xml", rel="self", type="application/rss+xml")
-    feed = {"version": "https://jsonfeed.org/version/1.1", "title": SITE_NAME + " — Cyber incidents",
+    feed = {"version": "https://jsonfeed.org/version/1.1", "title": SITE_NAME + ": Cyber incidents",
             "home_page_url": HOME, "feed_url": ORIGIN + "/feed.json", "description": DESCRIPTION,
             "language": "en", "items": []}
     for r in recent:

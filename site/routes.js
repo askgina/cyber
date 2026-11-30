@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const SITE_ORIGIN = "https://cyber.askgina.ai";
-  const HOME_TITLE = "Cyber — A daily record of cyber incidents";
+  const HOME_TITLE = "Cyber: A daily record of cyber incidents";
   const REPORT_TITLE = "Daily Cyber Incident Report — Cyber";
   const METHOD_SECTIONS = new Set(["#method", "#stages", "#sources", "#elsewhere", "#limits"]);
   const REPORT_SECTIONS = new Set(["#glance", "#live", "#fig1", "#today", "#news", "#x-signals", "#patterns", "#clusters", "#crypto", "#ransomware", "#groups", "#sectors", "#breaches", "#exploited", "#cite"]);
