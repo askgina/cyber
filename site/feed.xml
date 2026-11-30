@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <rss xmlns:atom="http://www.w3.org/2005/Atom" version="2.0">
   <channel>
-    <title>Cyber — Cyber incidents</title>
+    <title>Cyber: Cyber incidents</title>
     <link>https://cyber.askgina.ai/</link>
     <description>A register of cyber incidents, crypto exploits, breach notices, exploited vulnerabilities and early signals from public sources.</description>
     <language>en</language>
