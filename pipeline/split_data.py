@@ -25,7 +25,7 @@ _LIST_FIELDS = {
     # Report and the inspector, which hydrate Details.
     "news": set("eid date title source n_outlets crypto".split()),
     "registry": set(
-        "id org title type status country usd records n_outlets first_reported latest event_date affected".split()
+        "id org title type status country usd records n_outlets first_reported latest event_date affected auto".split()
     ),
     # Score and credibility are shown in Terminal; project and match IDs dedup Today.
     "x": set(

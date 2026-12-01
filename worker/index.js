@@ -14,6 +14,12 @@ export class Builder extends Container {
   // A build is one long request (2-5 min) and does not renew the idle timer, so this must exceed the longest build
   // (a 3m timeout SIGTERMed the 23:07 cron run). buildOnce() stops the container as soon as outputs are saved.
   sleepAfter = "15m";
+
+  constructor(ctx, env) {
+    super(ctx, env);
+    // A container cannot use Worker bindings, so the build reaches Workers AI through /__ai with the build token.
+    if (env.BUILD_TOKEN) this.envVars = { CYBER_AI_URL: `${SITE_ORIGIN}/__ai`, CYBER_AI_TOKEN: env.BUILD_TOKEN };
+  }
 }
 
 const OUTPUTS = [
@@ -23,6 +29,13 @@ const OUTPUTS = [
 ];
 // Optional as a set. Upload hot last so clients don't start using the new split early.
 const SPLIT_OUTPUTS = ["data-details.json", "data-history.json", "data-hot.json"];
+
+// Workers AI for the hourly build (pipeline/autocurate.py). The model and the output cap are fixed here;
+// the caller only supplies the prompt and, optionally, a JSON response format.
+const AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const AI_MAX_BYTES = 24 * 1024;
+const AI_MAX_TOKENS = 1024;
+const AI_ROLES = new Set(["system", "user", "assistant"]);
 
 // After a deploy, Cloudflare swaps the Builder's new code in lazily and resets any request in flight at that moment.
 // Retry once in that case; any other failure is reported.
@@ -159,6 +172,30 @@ function canRead(req) {
   return req.method === "GET" || req.method === "HEAD";
 }
 
+// Maintainer routes: POST with the BUILD_TOKEN bearer credential.
+function maintainer(req, env) {
+  return req.method === "POST" && Boolean(env.BUILD_TOKEN) && req.headers.get("authorization") === `Bearer ${env.BUILD_TOKEN}`;
+}
+
+async function runAi(req, env) {
+  if (Number(req.headers.get("content-length")) > AI_MAX_BYTES) return Response.json({ error: "request too large" }, { status: 413 });
+  const body = await req.arrayBuffer();
+  if (body.byteLength > AI_MAX_BYTES) return Response.json({ error: "request too large" }, { status: 413 });
+  let input = null;
+  try { input = JSON.parse(new TextDecoder().decode(body)); } catch {}
+  const messages = input?.messages;
+  if (!Array.isArray(messages) || !messages.length || !messages.every((m) => AI_ROLES.has(m?.role) && typeof m.content === "string")) {
+    return Response.json({ error: "expected JSON with a messages list of {role, content}" }, { status: 400 });
+  }
+  const options = {
+    messages: messages.map(({ role, content }) => ({ role, content })),
+    max_tokens: Math.min(AI_MAX_TOKENS, Math.max(1, Math.trunc(Number(input.max_tokens)) || AI_MAX_TOKENS)),
+  };
+  if (input.response_format != null) options.response_format = input.response_format;
+  try { return Response.json(await env.AI.run(AI_MODEL, options)); }
+  catch (e) { return Response.json({ error: String(e) }, { status: 502 }); }
+}
+
 function methodNotAllowed() {
   return applySecurityHeaders(new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } }));
 }
@@ -223,9 +260,13 @@ export default {
     }
     // Manual run (first deploy, or to refresh now). Waits for the build, so the caller sees the result.
     if (pathname === "/__build") {
-      if (req.method !== "POST" || !env.BUILD_TOKEN || req.headers.get("authorization") !== `Bearer ${env.BUILD_TOKEN}`) return new Response("Forbidden", { status: 403 });
+      if (!maintainer(req, env)) return new Response("Forbidden", { status: 403 });
       try { return Response.json(await runBuild(env)); }
       catch (e) { return Response.json({ ok: false, error: String(e) }, { status: 500 }); }
+    }
+    if (pathname === "/__ai") {
+      if (!maintainer(req, env)) return new Response("Forbidden", { status: 403 });
+      return runAi(req, env);
     }
     if (["/404", "/404/", "/404.html", "/404.md"].includes(pathname)) return notFound(req, env, url);
     const asset = await env.ASSETS.fetch(req);

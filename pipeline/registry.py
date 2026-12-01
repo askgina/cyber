@@ -1,8 +1,9 @@
-"""Incident registry: one curated record per real-world incident.
+"""Incident registry: one record per real-world incident.
 
-pipeline/incidents.json is written by the hourly agent (and by hand). The build attaches every
-matching press story and official notice to each record, so a record keeps growing as coverage
-arrives, and lists press stories that no record explains yet (the triage queue).
+pipeline/incidents.json is written by the hourly agent (and by hand); auto_incidents.json holds the records the build
+adds itself from press coverage (autocurate.py). The build attaches every matching press story and official notice to
+each record, so a record keeps growing as coverage arrives, and lists press stories that no record explains yet (the
+triage queue).
 """
 import json, os, re, datetime as dt
 
@@ -24,6 +25,11 @@ def _rx(terms):
     return re.compile("|".join(parts), re.I) if parts else None
 
 
+def pattern(r):
+    """The regex that finds a record's stories and notices: its match phrases, else its organisation."""
+    return _rx(r.get("match") or [r.get("org", "")])
+
+
 def _load1(path):
     try:
         with open(path, encoding="utf-8") as stream:
@@ -42,12 +48,17 @@ def load(path, archive_path=None):
     return dict(reg, incidents=list(reg.get("incidents", [])) + extra)
 
 
+def load_auto(path):
+    """Records the build added from press coverage (auto_incidents.json, build state; missing = none)."""
+    return _load1(path).get("incidents", [])
+
+
 def attach(reg, news, notices, now, window_days=10):
     """Return (records, unmatched_news). Mutates nothing on disk."""
     recs = []
     claimed = set()
     for r in reg.get("incidents", []):
-        rx = _rx(r.get("match") or [r.get("org", "")])
+        rx = pattern(r)
         if rx is None: continue
         t0 = _p(r["first_reported"]) - dt.timedelta(days=2)
         hits, outlets, seen = [], [], set()
@@ -85,6 +96,16 @@ def attach(reg, news, notices, now, window_days=10):
     recs.sort(key=lambda r: r["latest"], reverse=True)
     unmatched = [n for n in news if n["url"] not in claimed]
     return recs, unmatched
+
+
+def unmatched_notices(records, notices):
+    """Official notices that no record claims, by the rule attach uses."""
+    rules = [(rx, _p(r["first_reported"]) - dt.timedelta(days=2)) for r in records if (rx := pattern(r)) is not None]
+    out = []
+    for o in notices:
+        day, text = _p(o["date"]), o.get("org", "") + " " + o.get("title", "")
+        if not any(day >= t0 and rx.search(text) for rx, t0 in rules): out.append(o)
+    return out
 
 
 def triage_queue(unmatched, now, hours=48):

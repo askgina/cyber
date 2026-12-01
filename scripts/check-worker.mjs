@@ -312,7 +312,7 @@ async function main() {
   await run('/robots.txt', undefined, 200, async (r, name) => {
     const groups = robotsRules(await r.text());
     const wildcard = groups.filter(({ agents }) => agents.includes('*')).flatMap(({ rules }) => rules);
-    for (const path of ['/api/search', '/e', '/__build']) {
+    for (const path of ['/api/search', '/e', '/__build', '/__ai']) {
       check.record(`${name} Disallow: ${path}`, wildcard.some(({ key, value }) => key === 'disallow' && value === path) &&
         !wildcard.some(({ key, value }) => key === 'allow' && value === path), 'wildcard group disallows this path', JSON.stringify(wildcard));
     }
@@ -415,6 +415,8 @@ async function main() {
   await run(`/api/search?q=ransomware&limit=5&cursor=${encodeURIComponent(cursors[0])}`, undefined, 400, (r, name) => searchResponse(r, name, 'invalid cursor'), 'rejects a cursor from another query');
   await run('/e', { method: 'POST', headers: { 'Content-Type': MIME.json }, body: JSON.stringify({ e: 'view', p: { view: 'report' } }) }, 204);
   await run('/__build', undefined, 403);
+  await run('/__ai', undefined, 403);
+  await run('/__ai', { method: 'POST', headers: { 'Content-Type': MIME.json }, body: '{"messages":[]}' }, 403, undefined, 'POST without the build token');
   check.done();
 }
 
