@@ -314,10 +314,8 @@ class XCurateTest(unittest.TestCase):
             calls.append(question)
             if isinstance(replies, Exception):
                 raise replies
-            blocks = re.split(r'(?:^|\n\n)Post (\d+)\n', question)[1:]
-            items = [{'n': int(n), **next((v for k, v in (replies or {}).items() if k in block), NOT_INCIDENT)}
-                     for n, block in zip(blocks[::2], blocks[1::2])]
-            return io.BytesIO(json.dumps({'response': {'posts': items}}).encode())
+            reply = next((v for k, v in (replies or {}).items() if k in question), NOT_INCIDENT)
+            return io.BytesIO(json.dumps({'response': reply}).encode())
 
         with mock.patch.object(autocurate.urllib.request, 'urlopen', urlopen), contextlib.redirect_stdout(io.StringIO()):
             out = xcurate.signals(curated, posts, NOW, errors, env=env, auto_path=str(Path(directory) / 'x_auto_signals.json'),
@@ -357,7 +355,7 @@ class XCurateTest(unittest.TestCase):
             saved = json.loads(Path(directory, 'x_auto_signals.json').read_text())['signals']
             asked = json.loads(Path(directory, 'x_cache.json').read_text())
             again, errors_again, calls_again = self.curate(directory, [acme, gamma], posts, replies)
-        self.assertEqual((len(calls), errors), (2, []))  # 5 posts name an attack; up to 4 go in one question
+        self.assertEqual((len(calls), errors), (5, []))  # 5 posts name an attack; one question each
         self.assertNotIn(p_news['id'], asked)
         self.assertEqual((asked[p_tip['id']]['signal'], asked[p_acme['id']]['signal']), (None, 'Acme Swap'))
         # The curated signal gets the new post for scoring; the curated data itself does not change.
