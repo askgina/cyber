@@ -18,6 +18,7 @@ flowchart LR
   feeds[Public feeds] --> build
   curated[Curated files in pipeline/] --> build
   state[(R2: state.tar.gz<br>caches from the last build)] --> build
+  xpages[X profile pages] --> build
   subgraph Builder container
     build[build_data.py] --> search[search_docs.py]
     build --> pages[prerender.py]
@@ -32,7 +33,7 @@ flowchart LR
 
 1. At `:07` UTC every hour, the Worker's cron handler starts the **Builder**, a container defined in `container/`.
 2. The Builder downloads `main` from GitHub, then restores the caches from the previous build (`state.tar.gz`) over it. Code and curated files always come from Git. Caches and the previous snapshot come from R2.
-3. `pipeline/build_data.py` fetches the feeds, merges them with the curated files, and writes `site/data.json`, `site/archive.json` and the split files (`data-hot.json`, `data-details.json`, `data-history.json`). On the way it adds incidents that no curated record explains yet (`pipeline/autocurate.py`): it asks Workers AI, through the Worker's `/__ai` route, whether a story covered by three or more outlets, a company's own notice or an official notice reports a specific incident at a named organisation.
+3. `pipeline/build_data.py` fetches the feeds, merges them with the curated files, and writes `site/data.json`, `site/archive.json` and the split files (`data-hot.json`, `data-details.json`, `data-history.json`). On the way it adds incidents that no curated record explains yet (`pipeline/autocurate.py`): it asks Workers AI, through the Worker's `/__ai` route, whether a story covered by three or more outlets, a company's own notice or an official notice reports a specific incident at a named organisation. It also reads the newest posts of the security firms, investigators and media accounts in `pipeline/x_accounts.json` from their public X profile pages (`pipeline/xfetch.py`), and asks Workers AI the same way which of them report an incident (`pipeline/xcurate.py`).
 4. `pipeline/search_docs.py` writes one Markdown search document per record type per day. `pipeline/prerender.py` writes an HTML and Markdown pair for every public page, plus the sitemap, feeds and `llms.txt` files.
 5. The Worker copies the outputs from the Builder to R2. It uploads only search documents and pages that changed, and writes the pages manifest last, so readers never see a half-published set of pages.
 
@@ -50,7 +51,7 @@ The Worker (`worker/index.js`) owns every route listed under `run_worker_first` 
 | `/api/search` | Cloudflare AI Search over the search documents (`worker/search.js`) |
 | `/e` | Cookieless analytics events (`worker/analytics.js`) |
 | `/__build` | Starts a build by hand; needs the maintainer `BUILD_TOKEN` |
-| `/__ai` | Workers AI for the build's automatic incidents; needs the maintainer `BUILD_TOKEN`, which the Worker gives the Builder |
+| `/__ai` | Workers AI for the build's automatic incidents and X signals; needs the maintainer `BUILD_TOKEN`, which the Worker gives the Builder |
 | Scripts, styles, fonts, icons | Static files in `site/` |
 
 The browser application (`site/app.js` and the files beside it) loads `/data-hot.json` first, then the details and history files on demand.
@@ -64,7 +65,7 @@ The browser application (`site/app.js` and the files beside it) loads `/data-hot
 | Exploited vulnerabilities | CISA Known Exploited Vulnerabilities catalog | `k-` |
 | Breaches | Have I Been Pwned breach catalog | `b-` |
 | News | Security news feeds, Google News search and Hacker News | `n-` |
-| Early signals | `pipeline/x_signals.json`, facts and links recorded by hand. Cyber does not collect posts from X automatically. | `x-` |
+| Early signals | `pipeline/x_signals.json`, written by the maintainers, plus signals the build adds automatically from the newest posts of the accounts in `pipeline/x_accounts.json` (`pipeline/xfetch.py`, `pipeline/xcurate.py`). Automatic signals are marked "auto" and say that nobody has reviewed them yet. | `x-` |
 
 The build also reads ransomware leak-site claims from ransomware.live and official breach notices from public registers (`pipeline/official.py`).
 
@@ -74,10 +75,10 @@ Only records that meet the source requirements on the [Method page](https://cybe
 
 | Path | Contents |
 | --- | --- |
-| `pipeline/*.py` | The build. `build_data.py` is the entry point; `registry.py`, `autocurate.py`, `enrich.py`, `xscore.py`, `gnews.py`, `hn.py`, `official.py`, `archive.py` and `translate.py` are its stages. `split_data.py`, `prerender.py` and `search_docs.py` turn the snapshot into the split files, pages and search documents. |
+| `pipeline/*.py` | The build. `build_data.py` is the entry point; `registry.py`, `autocurate.py`, `enrich.py`, `xfetch.py`, `xcurate.py`, `xscore.py`, `gnews.py`, `hn.py`, `official.py`, `archive.py` and `translate.py` are its stages. `split_data.py`, `prerender.py` and `search_docs.py` turn the snapshot into the split files, pages and search documents. |
 | `pipeline/*.json` | Curated input: `incidents.json`, `incidents_archive.json`, `analysis_notes.json`, `x_signals.json`, `x_accounts.json`, `crypto_aliases.json`, `today_brief.json`. The remaining files are build state. |
 | `pipeline/archive_cache/` | Raw monthly pulls for the year-to-date archive. Tracked because page generation and the checks read it. |
-| `pipeline/check_curated.py`, `pipeline/test_curated.py` | Offline checks of the curated input and of the registry stage, including automatic incidents, run on every pull request. |
+| `pipeline/check_curated.py`, `pipeline/test_curated.py` | Offline checks of the curated input and of the registry and X signal stages, including automatic incidents and signals, run on every pull request. |
 | `worker/` | The Cloudflare Worker: routing, data and page serving, content negotiation, search, analytics, the code that starts a build and publishes its output, and the build's Workers AI route. |
 | `container/` | The Builder image and its small HTTP server (`server.py`), which runs the pipeline. |
 | `site/` | The browser application and static files. `site/data.json` and `site/archive.json` are committed snapshots used for local preview and CI; production serves the copies in R2. |
@@ -103,4 +104,4 @@ Only records that meet the source requirements on the [Method page](https://cybe
 
 The project was first called Breach Ledger. The Cloudflare resources keep that name: the Worker is `breach-ledger`, the buckets are `breach-ledger-state` and `breach-ledger-ai-search`, and some code comments still say "Breach Ledger" or "the ledger". They all refer to Cyber.
 
-"The hourly agent" in code comments means the maintainers' curation process that writes the curated files. It is not part of this repository. Incidents that the build adds by itself are kept in `pipeline/auto_incidents.json`, which is build state, not a curated file.
+"The hourly agent" in code comments means the maintainers' curation process that writes the curated files. It is not part of this repository. Incidents and X signals that the build adds by itself are kept in `pipeline/auto_incidents.json` and `pipeline/x_auto_signals.json`, which are build state, not curated files.

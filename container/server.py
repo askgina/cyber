@@ -18,6 +18,7 @@ OUT = "/work/out"
 STATE = ["pipeline/victims_cache.json", "pipeline/ransom_monthly.json", "pipeline/news_cache.json",
          "pipeline/first_seen.json", "pipeline/translate_cache.json", "pipeline/triage_queue.json",
          "pipeline/auto_incidents.json", "pipeline/auto_cache.json",
+         "pipeline/x_auto_signals.json", "pipeline/x_cache.json", "pipeline/x_fetch_state.json",
          "pipeline/archive_cache", "pipeline/.prerender-state.json", "site/data.json", "site/archive.json"]
 LOCK = threading.Lock()
 SERVER_VERSION = "2026-12-01.1 timeout-log-bytes"  # bump on changes; the build response reports it

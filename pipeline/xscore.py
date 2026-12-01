@@ -105,7 +105,8 @@ def find_matches(sig, crypto, breaches, kev, news):
 def score_signals(xsig, crypto, breaches, kev, news, registry_path, now):
     registry = {}
     if os.path.exists(registry_path):
-        registry = {k: v for k, v in json.load(open(registry_path)).items() if not k.startswith("_")}
+        with open(registry_path, encoding="utf-8") as f:
+            registry = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
     registry.update({k.lower(): v for k, v in list(registry.items())})
     out = []
     for s in xsig:

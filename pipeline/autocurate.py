@@ -252,19 +252,20 @@ def _post(url, token, payload):
         return json.loads(r.read())
 
 
-def ask(cands, url, token):
+def ask(cands, url, token, system=SYSTEM, schema=SCHEMA, max_tokens=MAX_TOKENS, budget=BUDGET):
     """[(candidate, answer, error)] in candidate order. answer is a dict when the model replied, error a string when the
-    request failed; both are None for candidates left for the next build (time budget used up, or too many failures)."""
-    end, failed, lock = time.monotonic() + BUDGET, [0], threading.Lock()
+    request failed; both are None for candidates left for the next build (time budget used up, or too many failures).
+    The defaults ask about incidents; xcurate.py passes its own prompt, schema, output cap and time budget."""
+    end, failed, lock = time.monotonic() + budget, [0], threading.Lock()
 
     def one(c):
         with lock:
             if failed[0] >= MAX_FAILURES: return c, None, None
         if time.monotonic() > end: return c, None, None
         try:
-            answer = _post(url, token, {"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": c["prompt"]}],
-                                        "response_format": {"type": "json_schema", "json_schema": SCHEMA},
-                                        "max_tokens": MAX_TOKENS})["response"]
+            answer = _post(url, token, {"messages": [{"role": "system", "content": system}, {"role": "user", "content": c["prompt"]}],
+                                        "response_format": {"type": "json_schema", "json_schema": schema},
+                                        "max_tokens": max_tokens})["response"]
         except Exception as e:  # network, HTTP status, timeout, or a reply without a response
             with lock: failed[0] += 1
             return c, None, f"{type(e).__name__}: {e}"[:160]

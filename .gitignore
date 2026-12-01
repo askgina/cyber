@@ -16,6 +16,9 @@ pipeline/translate_cache.json
 pipeline/victims_cache.json
 pipeline/auto_incidents.json
 pipeline/auto_cache.json
+pipeline/x_auto_signals.json
+pipeline/x_cache.json
+pipeline/x_fetch_state.json
 site/data-hot.json
 site/data-details.json
 site/data-history.json
