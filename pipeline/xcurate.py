@@ -29,12 +29,13 @@ AUTO = os.path.join(HERE, "x_auto_signals.json")
 CACHE = os.path.join(HERE, "x_cache.json")
 WINDOW_DAYS = 7  # xfetch.py reads no older posts
 EXPIRE_DAYS = 90  # also the longest time between two posts of one signal
-MAX_QUESTIONS = 60  # per build
-BATCH = 4  # posts per question
+MAX_QUESTIONS = 100  # per build; one post per question
+BATCH = 1  # posts per question: with several, Llama 3.3 in JSON mode often answers an empty list
 BATCH_BYTES = 14000  # posts per question as sent; with the instructions, a request stays under the 24 KB of /__ai
+CACHE_VERSION = 2  # answers stored by an older prompt or schema are asked again
 MAX_TEXT = 1000  # characters of a post in a question
 BUDGET = 150  # seconds for all questions of one build
-MAX_TOKENS = 1024  # the most that /__ai allows
+MAX_TOKENS = 600
 MAX_ALIASES = 8
 
 # The vocabulary of x_signals.json and xscore.py.
@@ -51,8 +52,8 @@ ATTACK = re.compile(
     r"violazione|datenleck|datenpanne|siber|sızıntı", re.I)
 
 SYSTEM = """You check posts on X for Cyber, a public register of cyber incidents.
-You get numbered posts. Each post has the account that wrote it, the time and the text.
-For each post, decide if it reports a specific cyber incident at a specific, named organisation or project.
+You get one post. It has the account that wrote it, the time and the text.
+Decide if the post reports a specific cyber incident at a specific, named organisation or project.
 Examples of incidents: a hack, an exploit, a drained protocol or wallet, a crypto theft, a data breach, a data leak, a ransomware attack, a claim by a ransomware or extortion group against a named victim, an outage that an attack caused, a DDoS attack, a vulnerability that attackers exploit at a named victim.
 These are not incidents:
 - market news, prices, trading, token unlocks, whale movements or large transfers
@@ -65,11 +66,10 @@ These are not incidents:
 - a post that is not about cyber security
 Use only the facts in the post. Do not add facts. Write in English.
 
-Reply with one JSON object. Its field posts is a list with one item for each post, in the order of the posts. Each item has these fields:
-n: The number of the post.
+Reply with one JSON object that has these fields:
 reason: Why you decided. Use 12 words or fewer.
 incident: true if the post reports such an incident. Otherwise false.
-If incident is false, keep n and reason, set the other text fields to "", set aliases to [] and set amount_usd_claimed to 0.
+If incident is false, keep reason, set the other text fields to "", set aliases to [] and set amount_usd_claimed to 0.
 project: The usual name of the organisation or project that the incident affected. Do not add legal suffixes such as Inc. or Ltd.
 aliases: 0 to 3 other names of the organisation or project as the post writes them, for example a short form, an X handle without the @, a token ticker or the name in another language.
 category: Exactly one of these values:
@@ -95,12 +95,11 @@ evidence: Exactly one of these values:
 - none: none of these.
 note: What this post adds, in 20 words or fewer. Do not use em dashes."""
 
-_ITEM = {"n": "integer", "reason": "string", "incident": "boolean", "project": "string", "aliases": "array",
-         "category": "string", "subject": "string", "claim": "string", "amount_usd_claimed": "number", "stance": "string",
-         "evidence": "string", "note": "string"}
-SCHEMA = {"type": "object", "required": ["posts"], "additionalProperties": False, "properties": {"posts": {
-    "type": "array", "items": {"type": "object", "required": list(_ITEM), "additionalProperties": False, "properties": {
-        k: {"type": t, "items": {"type": "string"}} if t == "array" else {"type": t} for k, t in _ITEM.items()}}}}}
+_ITEM = {"reason": "string", "incident": "boolean", "project": "string", "aliases": "array", "category": "string",
+         "subject": "string", "claim": "string", "amount_usd_claimed": "number", "stance": "string", "evidence": "string",
+         "note": "string"}
+SCHEMA = {"type": "object", "required": list(_ITEM), "additionalProperties": False, "properties": {
+    k: {"type": t, "items": {"type": "string"}} if t == "array" else {"type": t} for k, t in _ITEM.items()}}
 
 
 # ---------------------------------------------------------------- answers
@@ -294,26 +293,22 @@ def _apply(results, targets, cache, stamp):
     against its posts, so they wait behind new posts next time. Returns (new automatic signals, posts about incidents)."""
     new, found = [], 0
     for c, answer, error in results:
+        if answer is not None and not isinstance(answer.get("incident"), bool):
+            error, answer = error or "answer without incident", None  # empty or broken reply: ask again, not a "no"
         if error:
             for v in c["posts"]: v["fails"] += 1
         if answer is None: continue  # failed or not asked: ask again next build
-        items = answer.get("posts") if isinstance(answer.get("posts"), list) else []
-        by_n = {}
-        for i, item in enumerate(items, 1):
-            if isinstance(item, dict):
-                n = item.get("n")
-                by_n.setdefault(n if isinstance(n, int) and not isinstance(n, bool) else i, item)
-        for n, v in enumerate(c["posts"], 1):
-            p, item = v["post"], by_n.get(n)
-            why = _clean(item["reason"], 160) if isinstance(item, dict) and isinstance(item.get("reason"), str) else ""
+        for v in c["posts"]:
+            p, item = v["post"], answer
+            why = _clean(item["reason"], 160) if isinstance(item.get("reason"), str) else ""
             f = parse(item, p)
             if f is None:
-                cache[p["id"]] = {"t": stamp, "signal": None,
-                                  "why": why if isinstance(item, dict) and item.get("incident") is False else "invalid answer"}
+                cache[p["id"]] = {"t": stamp, "v": CACHE_VERSION, "signal": None,
+                                  "why": why if item["incident"] is False else "invalid answer"}
                 continue
             s, made = _place(f, p, targets)
             if made: new.append(made)
-            cache[p["id"]] = {"t": stamp, "signal": s["project"], "why": why}
+            cache[p["id"]] = {"t": stamp, "v": CACHE_VERSION, "signal": s["project"], "why": why}
             found += 1
     return new, found
 
@@ -353,7 +348,8 @@ def signals(curated, posts, now, errors, auto_path=AUTO, cache_path=CACHE, env=N
         t0, stamp, before = time.time(), _iso(now), json.dumps(stored, sort_keys=True)
         raw = _read(cache_path, {})
         raw = raw if isinstance(raw, dict) else {}
-        cache = {k: v for k, v in raw.items() if isinstance(v, dict) and _fresh(v.get("t"), now)}
+        cache = {k: v for k, v in raw.items() if isinstance(v, dict) and _fresh(v.get("t"), now)
+                 and ("post" in v or v.get("v") == CACHE_VERSION)}
         cands = candidates(posts, cache, now, stamp)
         batches = _batches(cands)
         url, token = env.get("CYBER_AI_URL"), env.get("CYBER_AI_TOKEN")
