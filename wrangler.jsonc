@@ -26,7 +26,7 @@
       "/index.md", "/leaderboard.md", "/report.md", "/method.md", "/api.md",
       "/404", "/404/", "/404.html", "/404.md",
       "/data.json", "/data-hot.json", "/data-details.json", "/data-history.json", "/archive.json",
-      "/e", "/__build", "/api/search"
+      "/e", "/__build", "/__ai", "/api/search"
     ]
   },
   // Hourly build at :07, run in the Builder container.
@@ -42,6 +42,8 @@
   "ai_search": [
     { "binding": "AI_SEARCH", "instance_name": "breach-ledger" }
   ],
+  // Workers AI for the hourly build: the Builder asks it through /__ai (pipeline/autocurate.py).
+  "ai": { "binding": "AI" },
   // Per IP per minute: 60 search requests, of which at most 10 may be cache misses; 120 analytics events.
   "ratelimits": [
     { "name": "SEARCH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },

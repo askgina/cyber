@@ -14,6 +14,8 @@ pipeline/.prerender-state.json
 pipeline/news_cache.json
 pipeline/translate_cache.json
 pipeline/victims_cache.json
+pipeline/auto_incidents.json
+pipeline/auto_cache.json
 site/data-hot.json
 site/data-details.json
 site/data-history.json

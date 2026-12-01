@@ -22,6 +22,7 @@ def records(D, A):
             r = a["rec"]
             lines = [f"Organisation: {r.get('org')}. Type: {r.get('type')}. Sector: {r.get('sector')}. Country: {r.get('country')}. Status: {r.get('status')}. First reported: {(r.get('first_reported') or '')[:10]}.",
                      r.get("summary") or ""]
+            if r.get("auto"): lines.append("Added automatically from press coverage; not yet reviewed.")
             if r.get("vector"): lines.append("How they got in: " + r["vector"])
             if r.get("affected"): lines.append("Affected: " + " ".join(r["affected"]))
             if r.get("guidance"): lines.append("What to do: " + " ".join(r["guidance"]))

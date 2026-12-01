@@ -247,6 +247,8 @@ def normalize(kind, row, archive=False, *, live_id="", index=True):
                  ("Reported records affected", row.get("records")), ("Reported loss", usd(row.get("usd"))),
                  ("Attributed actor", row.get("actor")), ("Affected", row.get("affected"))]
         uncertainty = "This record reflects the cited reports and may be revised as more evidence becomes available."
+        if row.get("auto") is True:
+            uncertainty = "Added automatically from press coverage; not yet reviewed. " + uncertainty
         if not summary and not live_id and not (archive and row.get("scale")):
             return None
     elif kind == "crypto":
@@ -1405,7 +1407,7 @@ def build(root, write_static_baselines=False):
     state_path = root / "pipeline" / ".prerender-state.json"
     state = read_json(state_path, {})
     curated = []
-    for name in ("incidents_archive", "incidents"):
+    for name in ("auto_incidents", "incidents_archive", "incidents"):
         curated += rows(read_json(root / "pipeline" / (name + ".json"), []), "incidents")
     notice_cache, crypto_names = archive_source_keys(root / "pipeline" / "archive_cache")
     records, retired, live_ids, search_refs = collect(data, archive, curated, state, asof, notice_cache, crypto_names)

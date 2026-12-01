@@ -473,10 +473,11 @@ except ImportError:
 except Exception as e:
     errors.append(f"official: {e}")
 stage("registry")
-# ---- incident registry: curated records with every matching story and notice attached
-import registry
+# ---- incident registry: curated records, plus records the build adds itself for stories and notices that none of them
+# explains yet (autocurate.py, via Workers AI), with every matching story and notice attached
+import registry, autocurate
 REG = os.path.join(ROOT, "pipeline", "incidents.json")
-reg_recs, unmatched = registry.attach(registry.load(REG), [n for n in news if "_crypto" not in n], notices, NOW)
+reg_recs, unmatched = autocurate.attach(registry.load(REG), [n for n in news if "_crypto" not in n], notices, NOW, errors)
 for n in news:
     if "_crypto" in n:
         _c = n.pop("_crypto")

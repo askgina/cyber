@@ -12,7 +12,8 @@ raw pulls are cached under pipeline/archive_cache/ and each run only does a smal
   - SlowMist-only crypto items (ctx["crypto"]) accumulate in slowmist.json.
   - Official notices: the hourly 14-day pull (ctx["notices"]) is merged every run; one stale source (>24h) is
     re-pulled in full from 2026-01-01 per run.
-  - Curated registry: registry.load() (incidents.json + incidents_archive.json).
+  - Incident registry: registry.load() (incidents.json + incidents_archive.json) and the records the build added
+    itself (auto_incidents.json).
 
 Run directly for the initial backfill:  python3 pipeline/archive.py --backfill
 """
@@ -241,7 +242,7 @@ def notice_step(now, get, errors, ctx, full=False):
 
 # ---------------------------------------------------------------- items
 REC_KEYS = ("org", "title", "summary", "type", "status", "sector", "country", "records", "usd", "actor", "vector",
-            "event_date", "first_reported", "sources", "updates", "affected", "payloads", "guidance")
+            "event_date", "first_reported", "sources", "updates", "affected", "payloads", "guidance", "auto")
 
 
 def _rec(r):
@@ -265,11 +266,11 @@ def _it(d, k, o, t, s, u, x, **kw):
 
 def items(now, errors):
     out = []
-    # curated registry
+    # incident registry
     try:
         import registry
         reg = registry.load(os.path.join(HERE, "incidents.json"))
-        for r in reg.get("incidents", []):
+        for r in reg.get("incidents", []) + registry.load_auto(os.path.join(HERE, "auto_incidents.json")):
             d = (r.get("first_reported") or "")[:10]
             if d < FROM: continue
             sc = []

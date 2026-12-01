@@ -380,7 +380,7 @@
       const items = (D.registry || []).filter((r) => Date.parse(r.first_reported) >= cutoff)
         .map((r) => ({ r, update: false, date: r.first_reported }))
         .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-      items.forEach(({ r, update, date }) => box.append(row([c("c-t", B.fmtDate(date)), c("c-org", el("b", {}, r.org), el("small", {}, update ? `Update · first reported ${B.fmtDate(r.first_reported)} · ${r.type}` : `${r.type}${r.country ? " · " + r.country : ""} · ${r.n_outlets} outlet${r.n_outlets === 1 ? "" : "s"}`)),
+      items.forEach(({ r, update, date }) => box.append(row([c("c-t", B.fmtDate(date)), c("c-org", el("b", {}, r.org), el("small", { title: r.auto ? "Added automatically from press coverage; not yet reviewed" : null }, update ? `Update · first reported ${B.fmtDate(r.first_reported)} · ${r.type}` : `${r.auto ? "auto · " : ""}${r.type}${r.country ? " · " + r.country : ""} · ${r.n_outlets} outlet${r.n_outlets === 1 ? "" : "s"}`)),
         c("c-sc", r.usd ? B.fmtUSD(r.usd) : r.records ? B.compact(r.records) : r.status)], { id: "r-" + r.id })));
       $("#t-mkt-m").textContent = `${items.length} new in 7d`;
     } else if (T.tab === "crypto") {

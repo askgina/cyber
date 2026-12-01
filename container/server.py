@@ -17,9 +17,10 @@ OUT = "/work/out"
 # Files the build writes and reads back next run. Everything else (code, curated JSON) comes from git.
 STATE = ["pipeline/victims_cache.json", "pipeline/ransom_monthly.json", "pipeline/news_cache.json",
          "pipeline/first_seen.json", "pipeline/translate_cache.json", "pipeline/triage_queue.json",
+         "pipeline/auto_incidents.json", "pipeline/auto_cache.json",
          "pipeline/archive_cache", "pipeline/.prerender-state.json", "site/data.json", "site/archive.json"]
 LOCK = threading.Lock()
-SERVER_VERSION = "2026-11-26.1 timeout-log"  # bump on changes; the build response reports it
+SERVER_VERSION = "2026-12-01.1 auto-incidents"  # bump on changes; the build response reports it
 SPLIT_OUTPUTS = ("data-hot.json", "data-details.json", "data-history.json")
 DATA_OUTPUTS = ("data.json", "archive.json") + SPLIT_OUTPUTS
 

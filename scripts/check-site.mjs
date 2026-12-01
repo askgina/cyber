@@ -398,7 +398,7 @@ async function main() {
     const schemaMap = `Schemamap: ${SITE_ORIGIN}/schemamap.xml`;
     check.record('site/robots.txt Schemamap', robots.split(/\r?\n/).includes(schemaMap), schemaMap, 'directive missing or incorrect');
     const wildcard = robotsRules(robots).filter(({ agents }) => agents.includes('*')).flatMap(({ rules }) => rules);
-    for (const path of ['/api/search', '/e', '/__build']) {
+    for (const path of ['/api/search', '/e', '/__build', '/__ai']) {
       check.record(`site/robots.txt Disallow: ${path}`, wildcard.some(({ key, value }) => key === 'disallow' && value === path) &&
         !wildcard.some(({ key, value }) => key === 'allow' && value === path), 'wildcard group disallows this path', JSON.stringify(wildcard));
     }
