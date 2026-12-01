@@ -32,6 +32,14 @@ _T0 = time.time()
 def stage(name):
     print(f"stage {name} t+{int(time.time() - _T0)}s", flush=True)
 
+# ---- X posts of known accounts (xfetch.py): read in the background while the feeds below load, about one page a
+# second for 2-3 minutes; the x-signals stage waits for them
+from concurrent.futures import ThreadPoolExecutor
+import xfetch
+_xpool = ThreadPoolExecutor(1)
+x_posts = _xpool.submit(xfetch.collect, NOW, get, errors)
+_xpool.shutdown(wait=False)
+
 # ---- CISA KEV
 stage("kev")
 kev = []
@@ -184,7 +192,6 @@ def feed_items(root):
     for it in root.iter(A + "entry"):
         ln = next((l.get("href") for l in it.findall(A + "link") if l.get("rel") in (None, "alternate")), "")
         yield clean(it.findtext(A + "title")), ln, it.findtext(A + "updated") or it.findtext(A + "published"), it.findtext(A + "summary") or it.findtext(A + "content")
-from concurrent.futures import ThreadPoolExecutor
 def _fetch_feed(feed):
     try: return get(feed[1], 30), None
     except Exception as e: return None, e
@@ -342,13 +349,15 @@ first_seen = {k: v for k, v in first_seen.items() if k.rsplit(":", 1)[-1] >= iso
 json.dump(first_seen, open(FS, "w"), indent=0)
 
 stage("x-signals")
-# ---- X signals: one record per project with every post found; scored in xscore.py
+# ---- X signals: one record per project with every post found; scored in xscore.py. Curated signals come from
+# x_signals.json; xcurate.py adds signals for the incidents in the posts that xfetch.py read (via Workers AI)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from xscore import score_signals, ROLE_LABEL
+import xcurate
 xsig = []
 if os.path.exists(XFILE):
     try:
-        raw = json.load(open(XFILE))
+        raw = xcurate.signals(json.load(open(XFILE)), x_posts.result(), NOW, errors)
         scored = score_signals(raw, crypto, breaches, kev, news, os.path.join(ROOT, "pipeline", "x_accounts.json"), NOW)
         lead = {}
         for x in scored:

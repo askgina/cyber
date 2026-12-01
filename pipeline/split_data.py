@@ -29,7 +29,7 @@ _LIST_FIELDS = {
     ),
     # Score and credibility are shown in Terminal; project and match IDs dedup Today.
     "x": set(
-        "eid date last subject stage accounts amount_usd_claimed claim first project credible score stale".split()
+        "eid date last subject stage accounts amount_usd_claimed claim first project credible score stale auto".split()
     ),
 }
 _SPLIT_KEYS = {"registry_aliases", "split", "hot_days"}

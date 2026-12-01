@@ -30,7 +30,7 @@ const OUTPUTS = [
 // Optional as a set. Upload hot last so clients don't start using the new split early.
 const SPLIT_OUTPUTS = ["data-details.json", "data-history.json", "data-hot.json"];
 
-// Workers AI for the hourly build (pipeline/autocurate.py). The model and the output cap are fixed here;
+// Workers AI for the hourly build (pipeline/autocurate.py, pipeline/xcurate.py). The model and the output cap are fixed here;
 // the caller only supplies the prompt and, optionally, a JSON response format.
 const AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const AI_MAX_BYTES = 24 * 1024;

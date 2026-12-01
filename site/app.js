@@ -118,7 +118,7 @@
       ["Latest", fmtLong(it.latest)], ["Coverage", `${it.n_outlets} outlet${it.n_outlets === 1 ? "" : "s"}${(it.notices || []).length ? `, ${it.notices.length} official notice${it.notices.length === 1 ? "" : "s"}` : ""}`]];
     else {
       const db = (it.matches || []).map((m) => [(m.sources || []).length ? m.sources.join(" and ") : m.label, m.listed_at ? ` listed ${hrs(m.lag_h)} after the first post` : " list it"].join("")).join("; ");
-      rows = [["Stage", track(it.stage)], ["Credibility", `${it.score} / 100`],
+      rows = [["Review", it.auto ? "Added automatically from X posts; not yet reviewed" : null], ["Stage", track(it.stage)], ["Credibility", `${it.score} / 100`],
         ["Accounts", `${it.accounts} posting, ${it.credible} credible${it.official ? ", affected party has confirmed" : ", no word from the affected party"}`],
         ["Claimed", it.amount_usd_claimed ? fmtUSD(it.amount_usd_claimed) : null], ["First post", fmtLong(it.date)],
         ["To confirmation", it.hours_to_confirm != null ? (it.hours_to_confirm < 0.05 ? "Confirmed in the earliest post found" : hrs(it.hours_to_confirm) + " after the first post") : (it.stale ? `Unconfirmed after ${hrs(it.age_h)}` : "Not yet")],

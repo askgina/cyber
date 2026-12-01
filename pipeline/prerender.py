@@ -360,6 +360,8 @@ def normalize(kind, row, archive=False, *, live_id="", index=True):
         facts = [("Confidence stage", row.get("stage") or "Unspecified"), ("Recorded outcome", row.get("outcome")),
                  ("Claimed amount", usd(row.get("amount_usd_claimed")))]
         uncertainty = "This is a claim from cited sources. The confidence stage reflects available evidence, not a verdict."
+        if row.get("auto") is True:
+            uncertainty = "Added automatically from X posts; not yet reviewed. " + uncertainty
     else:
         return None
 

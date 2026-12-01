@@ -1,8 +1,9 @@
-"""Small offline regressions for the incident assembly path: curated records and the ones the build adds itself."""
+"""Small offline regressions for what the build assembles: curated records and X signals, and the ones it adds itself."""
 import contextlib
 import datetime as dt
 import io
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,6 +12,9 @@ import urllib.error
 
 import autocurate
 import registry
+import xcurate
+import xfetch
+import xscore
 from check_curated import validate
 
 NOW = dt.datetime(2026, 12, 1, 12, tzinfo=dt.timezone.utc)
@@ -160,6 +164,239 @@ class AutoCurateTest(unittest.TestCase):
             recs, unmatched, errors, calls = self.build(directory, news, {'Epsilon': answer('Epsilon Telecom')})
         self.assertEqual((len(calls), errors, unmatched), (1, [], []))
         self.assertEqual({r['id'] for r in recs if r.get('auto')}, {kept['id'], 'auto-epsilon-telecom-2026-12-01'})
+
+
+# ---------------------------------------------------------------- X signals
+X_EPOCH_MS = 1288834974657  # X status ids hold their creation time in milliseconds after this moment
+NOT_INCIDENT = {'reason': 'Not about an incident.', 'incident': False, 'project': '', 'aliases': [], 'category': '',
+                'subject': '', 'claim': '', 'amount_usd_claimed': 0, 'stance': '', 'evidence': '', 'note': ''}
+
+
+def status_id(hours_ago):
+    """The id of an X post written hours_ago hours before NOW."""
+    return str((int((NOW - dt.timedelta(hours=hours_ago)).timestamp() * 1000) - X_EPOCH_MS) << 22)
+
+
+def tweet_entry(pid, text, author='PeckShieldAlert', urls=(), note=None, note_urls=()):
+    """A timeline entry in the shape of X's logged-out profile page, trimmed to the fields that matter here."""
+    links = lambda pairs: [{'__typename': 'UrlsEntity', 'display_url': e[8:30], 'expanded_url': e, 'url': u} for u, e in pairs]
+    result = {'__isTweetResult': 'Tweet', '__typename': 'Tweet', 'rest_id': pid,
+              'core': {'user_results': {'result': {'__typename': 'User', 'core': {'name': author, 'screen_name': author}}}},
+              'counts': {'favorite_count': 44, 'reply_count': 18, 'retweet_count': 6},
+              'details': {'created_at_ms': (int(pid) >> 22) + X_EPOCH_MS, 'full_text': text},
+              'legacy': {'lang': 'en'}, 'url_entities': links(urls)}
+    if note:
+        result['note_tweet'] = {'is_expandable': True, 'note_tweet_results': {'result': {
+            '__typename': 'NoteTweet', 'text': note, 'entity_set': {'urls': links(note_urls)}}}}
+    return {'content': {'__typename': 'TimelineTimelineItem', 'client_event_info': {'component': 'organic_tweets', 'element': 'tweet'},
+                        'content': {'__typename': 'TimelineTweet', 'display_type': 'Tweet',
+                                    'tweet_results': {'rest_id': pid, 'result': result}}},
+            'entry_id': f'tweet-{pid}', 'sort_index': pid}
+
+
+def profile_page(handle, entries, pinned=None):
+    """A logged-out profile page. X embeds the result of each GraphQL query it built the page from, as a JavaScript
+    string of JSON; the second one here is the timeline (UserOriginalsTimeline)."""
+    instructions = [{'__typename': 'TimelineClearCache'}]
+    if pinned:
+        instructions.append({'__typename': 'TimelinePinEntry', 'entry': pinned})
+    instructions += [{'__typename': 'TimelineAddEntries', 'entries': entries},
+                     {'__typename': 'TimelineTerminateTimeline', 'direction': 'TopAndBottom'}]
+    results = [{'data': {'user_result_by_screen_name': {'result': {'__typename': 'User', 'core': {'screen_name': handle}}}}},
+               {'data': {'user_result_by_screen_name': {'result': {'__typename': 'User', 'profile_user_originals_timeline': {
+                   'timeline': {'id': 'ProfileOriginalsProduct-Timeline', 'instructions': instructions}}}}}}]
+    scripts = ''.join('<script nonce="t">($R=>$R[21].next($R[%d]={kind:1,requestId:%d,key:"q%d",result:$R[%d]={kind:"Result.Ok",'
+                      'value:%s}}))($R["tsr"]);document.currentScript.remove()</script>' % (2 * n, n, n, 2 * n + 1, json.dumps(json.dumps(r)))
+                      for n, r in enumerate(results))
+    return f'<!DOCTYPE html><html lang="en"><head><title>{handle} / X</title></head><body>{scripts}</body></html>'
+
+
+def xpost(handle, role, hours_ago, text):
+    """A post as xfetch.collect returns it."""
+    pid = status_id(hours_ago)
+    url = f'https://x.com/{handle}/status/{pid}'
+    return {'id': pid, 'handle': handle, 'role': role, 'created_at': xscore.post_time({'url': url}), 'text': text, 'url': url}
+
+
+def incident(project, **fields):
+    return {'reason': 'A named project was attacked.', 'incident': True, 'project': project, 'aliases': [], 'category': 'crypto',
+            'subject': f'{project} was exploited', 'claim': f'The post says that {project} was exploited and funds were taken.',
+            'amount_usd_claimed': 0, 'stance': 'report', 'evidence': 'none', 'note': f'Reports the {project} exploit.', **fields}
+
+
+def x_signal(project, hours_ago, **fields):
+    url = f'https://x.com/CertiKAlert/status/{status_id(hours_ago)}'
+    return {'project': project, 'subject': f'{project} reports an incident', 'aliases': [], 'category': 'crypto',
+            'claim': f'{project} reported an incident.', 'amount_usd_claimed': None,
+            'posts': [{'url': url, 'role': 'security', 'stance': 'report', 'evidence': 'none', 'note': 'Reports it.'}],
+            'postmortem': None, 'outcome': None, 'links': [], **fields}
+
+
+class XFetchTest(unittest.TestCase):
+    def fetch(self, directory, pages, state=None, **settings):
+        """Run xfetch.collect over test accounts. pages maps a handle to its page or an exception, or to a list of
+        those for successive requests."""
+        root, calls, errors = Path(directory), [], []
+        (root / 'x_accounts.json').write_text(json.dumps({'_doc': 'Test accounts.', 'MediaOne': 'media', 'Victim': 'official',
+                                                           'InvOne': 'investigator', 'Agg': 'aggregator', 'SecOne': 'security',
+                                                           'secone': 'security'}))
+        if state is not None:
+            (root / 'x_fetch_state.json').write_text(json.dumps(state))
+
+        def get(url, timeout):
+            handle = url.rsplit('/', 1)[1]
+            calls.append(handle)
+            reply = pages[handle].pop(0) if isinstance(pages[handle], list) else pages[handle]
+            if isinstance(reply, Exception):
+                raise reply
+            return reply.encode()
+
+        with mock.patch.multiple(xfetch, PACE=0, BACKOFF=0, **settings), contextlib.redirect_stdout(io.StringIO()):
+            posts = xfetch.collect(NOW, get, errors, accounts_path=str(root / 'x_accounts.json'),
+                                   state_path=str(root / 'x_fetch_state.json'))
+        return posts, errors, calls, json.loads((root / 'x_fetch_state.json').read_text())['accounts']
+
+    def test_profile_page_gives_the_accounts_recent_posts(self):
+        recent, long, other, old, pinned = status_id(2), status_id(30), status_id(5), status_id(24 * 8), status_id(24 * 400)
+        page = profile_page('PeckShieldAlert', [
+            tweet_entry(recent, '#PeckShieldAlert @AcmeSwapFi was exploited for ~$1.2M &amp; funds moved https://t.co/a1',
+                        urls=[('https://t.co/a1', 'https://bscscan.com/tx/0xabc')]),
+            tweet_entry(other, 'A post by another account', author='SomeoneElse'),
+            tweet_entry(long, '#PeckShieldAlert Beta Bridge timeline https://t.co/n0',
+                        note='#PeckShieldAlert Beta Bridge timeline, all of it https://t.co/n1',
+                        note_urls=[('https://t.co/n1', 'https://beta.example/postmortem')]),
+            tweet_entry(old, '#PeckShieldAlert An older alert'),
+        ], pinned=tweet_entry(pinned, 'Pinned introduction'))
+        posts, ids = xfetch.parse(page, 'peckshieldalert', 'security', NOW)
+        self.assertEqual(posts, [
+            {'id': recent, 'handle': 'PeckShieldAlert', 'role': 'security', 'created_at': '2026-12-01T10:00:00Z',
+             'text': '#PeckShieldAlert @AcmeSwapFi was exploited for ~$1.2M & funds moved https://bscscan.com/tx/0xabc',
+             'url': f'https://x.com/PeckShieldAlert/status/{recent}'},
+            {'id': long, 'handle': 'PeckShieldAlert', 'role': 'security', 'created_at': '2026-11-30T06:00:00Z',
+             'text': '#PeckShieldAlert Beta Bridge timeline, all of it https://beta.example/postmortem',
+             'url': f'https://x.com/PeckShieldAlert/status/{long}'}])
+        # The newest-post bookkeeping uses all of the account's own unpinned posts, also those older than 7 days.
+        self.assertEqual(ids, [recent, long, old])
+
+    def test_fetch_retries_once_after_429_and_records_missed_posts(self):
+        seen, sec, inv = status_id(48), [status_id(1), status_id(3)], status_id(6)
+        limited = urllib.error.HTTPError('https://x.com/SecOne', 429, 'Too Many Requests', {}, None)
+        pages = {'SecOne': [limited, profile_page('SecOne', [tweet_entry(i, f'Alert {i}', author='SecOne') for i in sec])],
+                 'InvOne': profile_page('InvOne', [tweet_entry(inv, 'Funds moved', author='InvOne')]),
+                 'MediaOne': '<!DOCTYPE html><html><body>Something went wrong. Try reloading.</body></html>'}
+        with tempfile.TemporaryDirectory() as directory:
+            posts, errors, calls, state = self.fetch(directory, pages, {'accounts': {'SecOne': {'newest': seen, 'gaps': 0, 'empty': 0}}})
+        # Security firms first, then investigators, then media; official accounts, aggregators and repeats are not read.
+        self.assertEqual(calls, ['SecOne', 'SecOne', 'InvOne', 'MediaOne'])
+        self.assertEqual([(p['id'], p['role']) for p in posts], [(sec[0], 'security'), (sec[1], 'security'), (inv, 'investigator')])
+        self.assertEqual(errors, [])  # one account in three without posts does not look like a block
+        # All posts on SecOne's page are newer than the newest one seen before, so posts in between were missed.
+        self.assertEqual(state, {'SecOne': {'newest': sec[0], 'gaps': 1, 'empty': 0}, 'InvOne': {'newest': inv, 'empty': 0},
+                                 'MediaOne': {'empty': 1}})
+
+    def test_failing_fetch_stops_with_one_error_line(self):
+        down = urllib.error.URLError('timed out')
+        with tempfile.TemporaryDirectory() as directory:
+            posts, errors, calls, _ = self.fetch(directory, {'SecOne': down, 'InvOne': down, 'MediaOne': down}, MAX_EMPTY=2)
+        self.assertEqual((posts, calls, len(errors)), ([], ['SecOne', 'InvOne'], 1))
+        self.assertRegex(errors[0], r'^xfetch: 2 of 2 X accounts read gave no posts \(last: URLError.*\), 1 not read; X may block')
+
+
+class XCurateTest(unittest.TestCase):
+    def curate(self, directory, curated, posts, replies=None, env=PROXY):
+        """Run the X signal stage once. replies maps text of a post to the model's answer about that post (the default
+        answer is "not an incident"), or is an exception that every question raises."""
+        calls, errors = [], []
+
+        def urlopen(request, timeout=None):
+            self.assertLess(len(request.data), 24 * 1024)  # the most that /__ai takes
+            question = json.loads(request.data)['messages'][1]['content']
+            calls.append(question)
+            if isinstance(replies, Exception):
+                raise replies
+            blocks = re.split(r'(?:^|\n\n)Post (\d+)\n', question)[1:]
+            items = [{'n': int(n), **next((v for k, v in (replies or {}).items() if k in block), NOT_INCIDENT)}
+                     for n, block in zip(blocks[::2], blocks[1::2])]
+            return io.BytesIO(json.dumps({'response': {'posts': items}}).encode())
+
+        with mock.patch.object(autocurate.urllib.request, 'urlopen', urlopen), contextlib.redirect_stdout(io.StringIO()):
+            out = xcurate.signals(curated, posts, NOW, errors, env=env, auto_path=str(Path(directory) / 'x_auto_signals.json'),
+                                  cache_path=str(Path(directory) / 'x_cache.json'))
+        return out, errors, calls
+
+    def test_answer_validation_rejects_malformed_and_non_incidents(self):
+        post = xpost('PeckShieldAlert', 'security', 2, '#PeckShieldAlert @AcmeSwapFi on #BNBChain was exploited, ~$1.2M lost')
+        good = incident('Acme Swap', aliases=['AcmeSwapFi', 'acme swap', 'Unknown'], category='Crypto', amount_usd_claimed=1.2e6,
+                        claim='PeckShield says Acme Swap was exploited on BNB Chain — about $1.2M was lost.')
+        f = xcurate.parse(good, post)
+        self.assertEqual((f['project'], f['aliases'], f['category'], f['amount_usd_claimed']), ('Acme Swap', ['AcmeSwapFi'], 'crypto', 1200000))
+        self.assertNotIn('—', f['claim'])
+        self.assertIsNone(xcurate.parse({**good, 'amount_usd_claimed': 0}, post)['amount_usd_claimed'])
+        for bad in (NOT_INCIDENT, {**good, 'incident': 'yes'}, {**good, 'category': 'espionage'}, {**good, 'stance': 'retweet'},
+                    {**good, 'evidence': 'video'}, {**good, 'project': 'Unknown'}, {**good, 'claim': ''},
+                    {**good, 'aliases': 'AcmeSwapFi'}, {**good, 'amount_usd_claimed': 'lots'}, {**good, 'amount_usd_claimed': True},
+                    {k: v for k, v in good.items() if k != 'project'}, None, 'incident',
+                    {**good, 'project': 'Zeta Labs', 'aliases': ['Zeta']}):  # names a project that the post does not mention
+            self.assertIsNone(xcurate.parse(bad, post), bad)
+
+    def test_posts_join_curated_and_automatic_signals_and_are_asked_once(self):
+        acme, gamma = x_signal('Acme Swap', 48), x_signal('Gamma Bank', 24 * 120)
+        p_acme = xpost('PeckShieldAlert', 'security', 3, '#PeckShieldAlert @AcmeSwapFi was exploited for $1.2M')
+        p_beta = xpost('zachxbt', 'investigator', 4, 'Beta Bridge was drained of $5M; the attacker is moving funds')
+        p_more = xpost('TheBlock__', 'media', 2, '$BETA bridge exploit confirmed by the team')
+        p_gamma = xpost('TheRecord_Media', 'media', 5, 'Gamma Bank hit by ransomware, systems offline')
+        p_news = xpost('Reuters', 'media', 1, 'Ford to end car production in Germany')
+        p_tip = xpost('piyokango', 'investigator', 6, 'フィッシング詐欺に注意してください。' + '不正アクセスの手口。' * 400)
+        replies = {'AcmeSwapFi': incident('Acme Swap', aliases=['AcmeSwapFi']),
+                   'Beta Bridge was drained': incident('Beta Bridge', aliases=['BETA'], amount_usd_claimed=5e6, evidence='onchain'),
+                   '$BETA': incident('BETA', stance='confirm'),
+                   'Gamma Bank': incident('Gamma Bank', category='ransomware', subject='Gamma Bank hit by ransomware')}
+        posts = [p_news, p_acme, p_beta, p_more, p_gamma, p_tip]
+        with tempfile.TemporaryDirectory() as directory:
+            out, errors, calls = self.curate(directory, [acme, gamma], posts, replies)
+            saved = json.loads(Path(directory, 'x_auto_signals.json').read_text())['signals']
+            asked = json.loads(Path(directory, 'x_cache.json').read_text())
+            again, errors_again, calls_again = self.curate(directory, [acme, gamma], posts, replies)
+        self.assertEqual((len(calls), errors), (2, []))  # 5 posts name an attack; up to 4 go in one question
+        self.assertNotIn(p_news['id'], asked)
+        self.assertEqual((asked[p_tip['id']]['signal'], asked[p_acme['id']]['signal']), (None, 'Acme Swap'))
+        # The curated signal gets the new post for scoring; the curated data itself does not change.
+        self.assertEqual([p['url'] for p in out[0]['posts']], [acme['posts'][0]['url'], p_acme['url']])
+        self.assertEqual(len(acme['posts']), 1)
+        self.assertIs(out[1], gamma)  # its last post is 120 days old, so a new post starts a new signal
+        auto = {s['project']: s for s in out[2:]}
+        self.assertEqual((sorted(auto), [s.get('auto') for s in out]), (['Beta Bridge', 'Gamma Bank'], [None, None, True, True]))
+        beta = auto['Beta Bridge']
+        self.assertEqual([(p['url'], p['role'], p['stance'], p['evidence']) for p in beta['posts']],
+                         [(p_beta['url'], 'investigator', 'report', 'onchain'), (p_more['url'], 'media', 'confirm', 'none')])
+        self.assertEqual((beta['aliases'], beta['amount_usd_claimed']), (['BETA'], 5000000))
+        self.assertEqual(sorted((s['project'], len(s['posts'])) for s in saved), [('Acme Swap', 1), ('Beta Bridge', 2), ('Gamma Bank', 1)])
+        self.assertEqual((calls_again, errors_again, again), ([], [], out))
+        # Scoring keeps the mark, so the site can show it.
+        scored = xscore.score_signals(again, [], [], [], [], str(Path(__file__).with_name('x_accounts.json')), NOW)
+        self.assertEqual(sorted(s['project'] for s in scored if s.get('auto')), ['Beta Bridge', 'Gamma Bank'])
+
+    def test_failed_question_waits_for_the_next_build(self):
+        post = xpost('CyversAlerts', 'security', 3, 'Delta Vault exploited: about $300K drained')
+        replies = {'Delta Vault': incident('Delta Vault')}
+        with tempfile.TemporaryDirectory() as directory:
+            out, errors, calls = self.curate(directory, [], [post], urllib.error.URLError('timed out'))
+            self.assertEqual((out, len(calls), len(errors)), ([], 1, 1))
+            self.assertTrue(errors[0].startswith('xcurate: 1 of 1 questions failed, 1 X posts left for the next build'), errors)
+            # By the next build the post has left the account's page, but it still waits for its answer.
+            out, errors, calls = self.curate(directory, [], [], replies)
+            self.assertEqual(([s['project'] for s in out], len(calls), errors), (['Delta Vault'], 1, []))
+            out, errors, calls = self.curate(directory, [], [], replies)
+        self.assertEqual(([s['project'] for s in out], calls, errors), (['Delta Vault'], [], []))
+
+    def test_without_a_proxy_signals_stay_and_nothing_is_asked(self):
+        kept, expired = x_signal('Epsilon Pay', 30, auto=True), x_signal('Old Works', 24 * 100, auto=True)
+        post = xpost('zachxbt', 'investigator', 2, 'Zeta Exchange hot wallet drained')
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, 'x_auto_signals.json').write_text(json.dumps({'signals': [kept, expired, {'project': 7}]}))
+            out, errors, calls = self.curate(directory, [], [post], env={})
+        self.assertEqual(([s['project'] for s in out], calls), (['Epsilon Pay'], []))
+        self.assertEqual(errors, ['xcurate: CYBER_AI_URL and CYBER_AI_TOKEN are not set; 1 X posts not checked'])
 
 
 if __name__ == '__main__':

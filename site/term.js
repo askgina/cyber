@@ -270,7 +270,7 @@
     const xs = (D.x || []);
     if (!xs.length) box.append(el("p", { class: "t-empty" }, "No X signals in the last 7 days."));
     xs.forEach((x) => box.append(row([
-      c("c-org", el("b", {}, x.subject), el("small", {}, `${x.accounts} accounts, ${x.credible} credible · first ${when(x.date)}${x.amount_usd_claimed ? " · " + B.fmtUSD(x.amount_usd_claimed) : ""}`)),
+      c("c-org", el("b", {}, x.subject), el("small", { title: x.auto ? "Added automatically from X posts; not yet reviewed" : null }, `${x.auto ? "auto · " : ""}${x.accounts} accounts, ${x.credible} credible · first ${when(x.date)}${x.amount_usd_claimed ? " · " + B.fmtUSD(x.amount_usd_claimed) : ""}`)),
       c("c-tr", B.track(x.stage)), c("c-sc", String(x.score)),
     ], { id: x.eid })));
     $("#t-x-m").textContent = `${xs.length} tracked · 7d`;

@@ -42,7 +42,7 @@
   "ai_search": [
     { "binding": "AI_SEARCH", "instance_name": "breach-ledger" }
   ],
-  // Workers AI for the hourly build: the Builder asks it through /__ai (pipeline/autocurate.py).
+  // Workers AI for the hourly build: the Builder asks it through /__ai (pipeline/autocurate.py, pipeline/xcurate.py).
   "ai": { "binding": "AI" },
   // Per IP per minute: 60 search requests, of which at most 10 may be cache misses; 120 analytics events.
   "ratelimits": [
