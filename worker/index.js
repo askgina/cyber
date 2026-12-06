@@ -18,7 +18,8 @@ export class Builder extends Container {
   constructor(ctx, env) {
     super(ctx, env);
     // A container cannot use Worker bindings, so the build reaches Workers AI through /__ai with the build token.
-    if (env.BUILD_TOKEN) this.envVars = { CYBER_AI_URL: `${SITE_ORIGIN}/__ai`, CYBER_AI_TOKEN: env.BUILD_TOKEN };
+    // Off unless CYBER_AI_ENABLED is "1": Workers AI is billed outside the account's credits.
+    if (env.BUILD_TOKEN && env.CYBER_AI_ENABLED === "1") this.envVars = { CYBER_AI_URL: `${SITE_ORIGIN}/__ai`, CYBER_AI_TOKEN: env.BUILD_TOKEN };
   }
 }
 
@@ -266,6 +267,7 @@ export default {
     }
     if (pathname === "/__ai") {
       if (!maintainer(req, env)) return new Response("Forbidden", { status: 403 });
+      if (env.CYBER_AI_ENABLED !== "1") return Response.json({ error: "AI curation is turned off" }, { status: 503 });
       return runAi(req, env);
     }
     if (["/404", "/404/", "/404.html", "/404.md"].includes(pathname)) return notFound(req, env, url);
