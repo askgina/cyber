@@ -148,6 +148,8 @@ async function setupWrangler(work, token, fixture) {
       not_found_handling: config.assets.not_found_handling },
     r2_buckets: [{ binding: 'STATE', bucket_name: 'breach-ledger-smoke-state' }],
     ratelimits: config.ratelimits?.map(({ name, namespace_id, simple }) => ({ name, namespace_id, simple })),
+    // Production keeps AI Search off (CYBER_AI_ENABLED unset); the checks exercise it against the local fake.
+    vars: { CYBER_AI_ENABLED: '1' },
   }));
   return localConfig;
 }

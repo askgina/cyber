@@ -115,6 +115,8 @@ export async function handleSearch(req, env, ctx, url) {
   try {
     if (!(await env.SEARCH_REQ_LIMIT.limit({ key: ip })).success) return rateLimited();
     if (q.length < 3) return reply([]);
+    // Off unless CYBER_AI_ENABLED is "1": AI Search runs on Workers AI, billed outside the account's credits.
+    if (env.CYBER_AI_ENABLED !== "1") return reply([], { status: 503, error: "search unavailable" });
     const cacheKey = new Request(`${url.origin}/api/search?q=${encodeURIComponent(q.toLowerCase())}&v=3`);
     const cached = await caches.default.match(cacheKey);
     if (cached) return page(env, (await cached.json()).results, offset, limit, q);

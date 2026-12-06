@@ -68,7 +68,7 @@ async function buildOnce(env) {
     if (name === "data.json" || name === "archive.json") bufs[name] = bytes;
   }
   await syncSplitData(env, c);
-  try { res.search = await syncSearch(env, c); }
+  try { res.search = env.CYBER_AI_ENABLED === "1" ? await syncSearch(env, c) : { skipped: "AI is turned off" }; }
   catch (e) { res.search = { error: String(e) }; console.log("search sync failed", String(e)); }  // the data build still counts as done
   try { res.pages = await syncPages(env, c); }
   catch (e) { res.pages = { error: String(e) }; console.log("pages sync failed", String(e)); }
