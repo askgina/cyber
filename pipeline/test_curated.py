@@ -205,8 +205,8 @@ def profile_page(handle, entries, pinned=None):
     results = [{'data': {'user_result_by_screen_name': {'result': {'__typename': 'User', 'core': {'screen_name': handle}}}}},
                {'data': {'user_result_by_screen_name': {'result': {'__typename': 'User', 'profile_user_originals_timeline': {
                    'timeline': {'id': 'ProfileOriginalsProduct-Timeline', 'instructions': instructions}}}}}}]
-    scripts = ''.join('<script nonce="t">($R=>$R[21].next($R[%d]={kind:1,requestId:%d,key:"q%d",result:$R[%d]={kind:"Result.Ok",'
-                      'value:%s}}))($R["tsr"]);document.currentScript.remove()</script>' % (2 * n, n, n, 2 * n + 1, json.dumps(json.dumps(r)))
+    scripts = ''.join('<script nonce="t">($R=>$R[25].next($R[%d]={kind:1,requestId:%d,key:"q%d",result:$R[%d]={kind:0,'
+                      'value:%s},name:"Q%d"}))($R["tsr"]);document.currentScript.remove()</script>' % (2 * n, n, n, 2 * n + 1, json.dumps(json.dumps(r)), n)
                       for n, r in enumerate(results))
     return f'<!DOCTYPE html><html lang="en"><head><title>{handle} / X</title></head><body>{scripts}</body></html>'
 

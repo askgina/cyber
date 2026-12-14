@@ -30,7 +30,7 @@ PACE = 1.0  # seconds from the start of one request to the next
 TIMEOUT = 20  # seconds per page
 BACKOFF = 10  # seconds to wait after HTTP 429 before the one retry
 MAX_EMPTY = 5  # accounts in a row without posts before the build stops reading
-_VALUE = re.compile(r'kind:"Result\.Ok",value:')
+_VALUE = re.compile(r'kind:0,value:')  # a settled query in the page's stream: $R[n]={kind:0,value:"<JSON>"}
 
 
 def handles(path=ACCOUNTS):
@@ -47,7 +47,8 @@ def handles(path=ACCOUNTS):
 
 
 def _results(page):
-    """Every GraphQL result embedded in a profile page; the page holds each as a JavaScript string of JSON."""
+    """Every GraphQL result embedded in a profile page; the page holds each as a JavaScript string of JSON after
+    kind:0,value: (a profile page has three: two of the user, one with the timeline)."""
     decode = json.JSONDecoder().raw_decode
     for m in _VALUE.finditer(page):
         try:
