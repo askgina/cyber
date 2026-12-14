@@ -72,6 +72,31 @@ class CuratedPipelineTest(unittest.TestCase):
         self.assertEqual(unmatched, [unknown, old])
         self.assertEqual([r['url'] for r in registry.triage_queue(unmatched, now)], [unknown['url']])
 
+    def test_attach_finds_every_story_its_patterns_match(self):
+        """attach looks up candidate stories by word; it must still find each story that the record's pattern matches,
+        including letters that re.I matches across scripts and terms matched without word boundaries."""
+        records = [{'id': f'r{i}', 'org': org, 'first_reported': '2026-01-01', **extra} for i, (org, extra) in enumerate([
+            ('Kaspersky', {}), ('Istanbul Airport', {}), ('Sushi Co', {}), ('AT&T', {}), ('Asahi Group', {}),
+            ('Children’s Aid', {}), ('スノーピーク', {}), ('Σωτήρης Bank', {}), ('µSoft', {}),
+            ('Nordic Bank', {'match': ['Nordic Bank', 'NB-Pay']}), ('Plain', {'exclude': ['Plain sailing']})])]
+        titles = ['\u212aaspersky confirms breach', 'İstanbul Airport hit by attack', 'ſushi Co leaks orders',
+                  'AT&T outage after hack', 'Asahi production halted', 'Group Asahi recovers', 'The Asahi Group says',
+                  'Highland Children’s Aid breach', 'スノーピーク 個人情報流出', 'ΣΩΤΉΡΗΣ BANK breach', 'μSoft hacked',
+                  'nb-pay wallet drained', 'Plain sailing for Plain Inc', 'Plainly a hack', 'Kasperskyish news']
+        news = [{'title': t, 'source': f's{i}', 'url': f'https://example.test/{i}', 'date': '2026-01-02T00:00:00Z'}
+                for i, t in enumerate(titles)]
+        news[5]['outlets'] = [{**news[5], 'title': 'Other lead'}, {**news[6], 'url': 'https://example.test/6b'}]
+        attached, _ = registry.attach({'incidents': records}, news, [], dt.datetime(2026, 1, 3, tzinfo=dt.timezone.utc))
+        for r in attached:
+            rx, ex = registry.pattern(r), registry._rx(r.get('exclude') or [])
+            ok = lambda t: bool(rx.search(t)) and not (ex and ex.search(t))
+            # a story matched only through an outlet is listed under that outlet's address
+            hits = [n['url'] if ok(n['title'] + ' | ') else next((o['url'] for o in n.get('outlets', []) if ok(o['title'] + ' | ')), None)
+                    for n in news]
+            expected = {u for u in hits if u}
+            self.assertEqual({s['url'] for s in r['stories']}, expected, r['org'])
+            self.assertTrue(expected or r['org'] == 'Plain', r['org'])
+
     def test_invalid_data_names_file_and_row(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
