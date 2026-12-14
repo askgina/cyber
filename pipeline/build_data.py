@@ -409,6 +409,8 @@ def _aliases(c):
 _claimed = set()
 for c in [c for c in crypto if not c.get("offchain") and days_ago(parse_iso(c["date"])) <= 30 and (c["amount"] or 0) >= 250000]:
     al = _aliases(c)
+    # Names under 4 letters (e.g. "GMX") leave no alias, and an empty pattern would claim every story.
+    if not al: continue
     rx = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(re.escape(a) for a in sorted(al, key=len, reverse=True)) + r")(?![A-Za-z0-9])", re.I)
     d0 = parse_iso(c["date"]) - dt.timedelta(days=1)
     hits = [n for n in news if id(n) not in _claimed and parse_iso(n["date"]) >= d0
